@@ -709,7 +709,7 @@ const ADMIN_AUTO_LOCK_MS=15*60*1000;
 // Manager approval is required for destructive order deletion.
 // This prevents an accidental double-tap from permanently removing a live ticket.
 const DEFAULT_STAFF_PIN_HASH="f3e055913a0b1eb0f07317896f9a1bc466b9a50db85a7f882f3ffde9ffb23aca";
-let pinFailures=0, pinBlockedUntil=0;
+let pinFailures=0, pinBlockedUntil=0, pinUnlockPending=false;
 async function hashPin(pin){
  const bytes=new TextEncoder().encode(pin);
  const digest=await crypto.subtle.digest("SHA-256",bytes);
@@ -717,15 +717,39 @@ async function hashPin(pin){
 }
 async function unlockWithPin(){
  const input=document.querySelector("#staffPin"), msg=document.querySelector("#pinMessage");
+ const button=document.querySelector("#pinUnlockBtn");
+ if(pinUnlockPending)return;
  if(Date.now()<pinBlockedUntil){if(msg)msg.textContent="Too many attempts. Try again in a moment.";return;}
- const expected=localStorage.getItem("bdStaffPinHash")||DEFAULT_STAFF_PIN_HASH;
- if(await hashPin((input?.value||"").trim())===expected){
-  pinFailures=0;if(input)input.value="";document.querySelector("#pinGate")?.classList.add("hidden");showBoard();return;
+ pinUnlockPending=true;
+ if(button)button.disabled=true;
+ try{
+  const expected=localStorage.getItem("bdStaffPinHash")||DEFAULT_STAFF_PIN_HASH;
+  const entered=(input?.value||"").trim();
+  if(input)input.value="";
+  if(!/^\d{4}$/.test(entered)||await hashPin(entered)!==expected){
+   pinFailures++;
+   if(pinFailures>=5){pinBlockedUntil=Date.now()+30000;pinFailures=0;}
+   if(msg)msg.textContent=pinBlockedUntil>Date.now()?"Too many attempts. Locked for 30 seconds.":"Incorrect PIN. Try again.";
+   return;
+  }
+  pinFailures=0;
+  if(msg)msg.textContent="Connecting…";
+  if(!await bdRefreshSession()||!bdHasSavedSession()){
+   if(!bdHasSavedSession()){location.reload();return;}
+   if(msg)msg.textContent="Could not connect. Check your connection and try your PIN again.";
+   input?.focus();
+   return;
+  }
+  sessionStorage.removeItem("bdReturnToAdmin");
+  if(msg)msg.textContent="";
+  document.querySelector("#pinGate")?.classList.add("hidden");
+  showBoard();
+ }finally{
+  pinUnlockPending=false;
+  if(button)button.disabled=false;
  }
- pinFailures++;if(input)input.value="";
- if(pinFailures>=5){pinBlockedUntil=Date.now()+30000;pinFailures=0;}
- if(msg)msg.textContent=pinBlockedUntil>Date.now()?"Too many attempts. Locked for 30 seconds.":"Incorrect PIN. Try again.";
 }
+
 function showPinGate(){
  const login=document.querySelector("#login"),recovery=document.querySelector("#recovery"),board=document.querySelector("#app"),gate=document.querySelector("#pinGate");
  if(login)login.style.display="none";if(recovery)recovery.style.display="none";
@@ -1743,18 +1767,12 @@ if(recoveryToken){
   }
  };
 }else if(bdHasSavedSession()){
- // On devices without a usable passkey, keep the trusted Supabase session signed in
- // so staff do not have to re-enter the password every time the app opens.
- (async()=>{
-  if(await bdRefreshSession()){
-   sessionStorage.removeItem("bdReturnToAdmin");
-   showPinGate();
-  }
- })();
+ document.body.dataset.adminLocked="true";
+ showPinGate();
 }
 
 setInterval(()=>{
- if(bdHasSavedSession()){
+ if(document.body.dataset.adminLocked==="false"&&bdHasSavedSession()){
   loadOrders();
   loadRestaurantControls();
  }

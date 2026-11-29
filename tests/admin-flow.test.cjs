@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const {webcrypto}=require('node:crypto');
-function harness(){
+function harness({savedSession=false}={}){
  const dom=new JSDOM(fs.readFileSync('admin.html','utf8'),{url:'https://bakersdawgs.com/admin.html',runScripts:'outside-only'});
  const w=dom.window,orders=[],dialogs=[],requests=[];
  Object.defineProperty(w,'crypto',{value:webcrypto});w.TextEncoder=TextEncoder;w.AbortController=AbortController;
@@ -22,6 +22,7 @@ function harness(){
   else if(u.pathname.includes('restaurant_settings'))value=[{id:1,ordering_open:true,prep_minutes:20}];
   return new Response(JSON.stringify(value),{status:200});
  };
+ if(savedSession)w.localStorage.setItem('bdRefreshToken','test-refresh');
  w.eval(['config.js','db.js','daily-closeout.js','admin.js'].map(p=>fs.readFileSync(p,'utf8')).join('\n')+`\nwindow.auditState={get cart(){return windowSaleCart},get draft(){return windowSaleDraft},get saving(){return windowSaleSaving},setMenu(items){editableMenuItems=items},setDiscount(v){windowSaleDiscount=v},approve(){managerApprovalUntil=Date.now()+60000},unlock(){showBoard()}};`);
  w.localStorage.setItem('bdAccessToken','test-access');w.setupAdminViews();w.setAdminView('window');
  w.auditState.setMenu([{id:'dog',item_name:'Hot Dawg',price:3.28,category:'Hot Dogs',available:true},{id:'sold',item_name:'Sold Out',price:4,available:false}]);w.renderWindowOrder();
@@ -205,4 +206,27 @@ test('regular Window Sale phone shows rewards and confirms points after payment'
  assert.equal(orders[0].phone,'+1 (828) 555-1234');
  assert.equal(orders[0].items[0].name,'Free Hot Dawg (Loyalty)');
  assert.match(w.document.querySelector('.windowSaleConfirmation').textContent,/1 of 5 paid hot dogs/);
+});
+
+test('saved staff session opens at the PIN and stays there if renewal fails temporarily',async t=>{
+ const h=harness({savedSession:true});cleanup(t,h);const {w}=h;
+ const pin=w.document.querySelector('#staffPin');
+ const gate=w.document.querySelector('#pinGate');
+ assert.equal(w.document.querySelector('#login').style.display,'none');
+ assert.equal(gate.style.display,'grid');
+ assert.equal(h.requests.length,0);
+ const bytes=new TextEncoder().encode('4567');
+ const digest=await webcrypto.subtle.digest('SHA-256',bytes);
+ w.localStorage.setItem('bdStaffPinHash',Buffer.from(digest).toString('hex'));
+ let shouldRenew=false, attempts=0;
+ w.bdRefreshSession=async()=>{attempts++;return shouldRenew;};
+ pin.value='0000';await w.unlockWithPin();
+ assert.equal(attempts,0);
+ pin.value='4567';await w.unlockWithPin();
+ assert.equal(gate.classList.contains('hidden'),false);
+ assert.match(w.document.querySelector('#pinMessage').textContent,/Check your connection/);
+ shouldRenew=true;
+ pin.value='4567';await w.unlockWithPin();
+ assert.equal(gate.classList.contains('hidden'),true);
+ assert.equal(w.document.querySelector('#app').style.display,'block');
 });
