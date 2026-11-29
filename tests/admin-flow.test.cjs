@@ -230,3 +230,24 @@ test('saved staff session opens at the PIN and stays there if renewal fails temp
  assert.equal(gate.classList.contains('hidden'),true);
  assert.equal(w.document.querySelector('#app').style.display,'block');
 });
+
+test('counter alerts chime once and keep order details behind the PIN',async t=>{
+ const h=harness({savedSession:true});cleanup(t,h);
+ const {w,orders}=h;
+ Object.defineProperty(w.document,'hidden',{value:false,configurable:true});
+ const chimes=[];
+ w.playOrderAlert=(duration,preview)=>chimes.push({duration,preview});
+ w.toggleCounterAlerts();
+ await new Promise(resolve=>setImmediate(resolve));
+ orders.push({id:'new-order',status:'New',customer_name:'Private customer'});
+ await w.checkCounterAlerts();
+ await w.checkCounterAlerts();
+ assert.deepEqual(chimes,[{duration:1,preview:true},{duration:5,preview:undefined}]);
+ assert.equal(w.document.getElementById('counterAlertsStatus').textContent,'1 new order. Unlock to view.');
+ assert.equal(w.document.getElementById('app').classList.contains('hidden'),true);
+ assert.ok(!w.document.body.textContent.includes('Private customer'));
+ w.toggleCounterAlerts();
+ const requestCount=h.requests.length;
+ await w.checkCounterAlerts();
+ assert.equal(h.requests.length,requestCount);
+});

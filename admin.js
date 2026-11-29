@@ -755,6 +755,10 @@ function showPinGate(){
  if(login)login.style.display="none";if(recovery)recovery.style.display="none";
  if(board){board.classList.add("hidden");board.style.display="none";}
  if(gate){gate.classList.remove("hidden");gate.style.display="grid";}
+ const banner=document.getElementById("newOrderBanner");
+ if(banner){banner.hidden=true;banner.classList.remove("show");}
+ updateCounterWakeLock();
+ checkCounterAlerts();
  setTimeout(()=>document.querySelector("#staffPin")?.focus(),50);
 }
 
@@ -774,8 +778,71 @@ function lockAdminScreen(){
   if(document.body.dataset.adminLocked!=="true") armAdminAutoLock();
  },{passive:true});
 });
+let counterAlertsEnabled=false;
+let counterAlertsPending=false;
+let counterWakeLock=null;
+let counterWakeLockPending=false;
+
+function counterAlertsVisible(){
+ const gate=document.getElementById("pinGate");
+ return counterAlertsEnabled&&!document.hidden&&gate&&!gate.classList.contains("hidden");
+}
+
+async function updateCounterWakeLock(){
+ if(!counterAlertsVisible()){
+  await counterWakeLock?.release().catch(()=>{});
+  return;
+ }
+ if(!navigator.wakeLock||counterWakeLock&&!counterWakeLock.released||counterWakeLockPending)return;
+ counterWakeLockPending=true;
+ try{
+  counterWakeLock=await navigator.wakeLock.request("screen");
+  if(!counterAlertsVisible())await counterWakeLock.release();
+ }catch(_){
+  // The tablet may decline a wake lock. Alerts still work while the page stays visible.
+ }finally{counterWakeLockPending=false;}
+}
+
+function toggleCounterAlerts(){
+ counterAlertsEnabled=!counterAlertsEnabled;
+ document.getElementById("counterAlertsToggle").textContent=counterAlertsEnabled?"STOP COUNTER ALERTS":"START COUNTER ALERTS";
+ const status=document.getElementById("counterAlertsStatus");
+ status.textContent=counterAlertsEnabled?"Checking for orders…":"";
+ if(counterAlertsEnabled&&soundEnabled)playOrderAlert(1,true);
+ if(!counterAlertsEnabled)bdStopOrderAlert();
+ updateCounterWakeLock();
+ checkCounterAlerts();
+}
+
+async function checkCounterAlerts(){
+ if(!counterAlertsVisible()||counterAlertsPending)return;
+ const status=document.getElementById("counterAlertsStatus");
+ if(!bdHasSavedSession()){
+  status.textContent="Sign in again to resume counter alerts.";
+  return;
+ }
+ counterAlertsPending=true;
+ try{
+  const orders=await getOrdersWithSessionRefresh();
+  if(!counterAlertsVisible())return;
+  const pending=orders.filter(order=>order.status==="New");
+  const fresh=pending.filter(order=>!bdAlertedOrderIds.has(order.id));
+  fresh.forEach(order=>bdAlertedOrderIds.add(order.id));
+  if(fresh.length)playOrderAlert(5);
+  status.textContent=pending.length
+   ? `${pending.length} new order${pending.length===1?"":"s"}. Unlock to view.`
+   : "Watching for orders. Keep this screen open.";
+ }catch(error){
+  if(counterAlertsVisible())status.textContent=error.status===401
+   ? "Sign in again to resume counter alerts."
+   : "Could not check orders. Retrying…";
+ }finally{counterAlertsPending=false;}
+}
+
 document.addEventListener("visibilitychange",()=>{
  if(document.hidden && !document.querySelector("#app")?.classList.contains("hidden")) lockAdminScreen();
+ updateCounterWakeLock();
+ checkCounterAlerts();
 });
 
 function showBoard(){
@@ -788,6 +855,7 @@ function showBoard(){
  if(board){ board.classList.remove("hidden"); board.style.display="block"; }
  ensureBoardBiometricButton();
  document.body.dataset.adminLocked="false";
+ updateCounterWakeLock();
  armAdminAutoLock();
  const completedButton=document.querySelector("#completedToggle");if(completedButton)completedButton.textContent=hideCompleted?"Show Completed":"Hide Completed";
  const soundBtn=document.querySelector("#soundToggle");
@@ -1409,6 +1477,7 @@ async function loadOrders(){
 
  try{
   const orders=await getOrdersWithSessionRefresh();
+  if(document.body.dataset.adminLocked==="true")return;
   window.bdCurrentOrders=orders;
   const newIds=orders.filter(o=>o.status==="New"&&!knownOrderIds.has(o.id)).map(o=>o.id);
   if(newIds.length){ newIds.forEach(id=>bdUnacknowledgedOrderIds.add(id));bdUpdateOrderAlert(); }
@@ -1778,6 +1847,8 @@ setInterval(()=>{
  if(document.body.dataset.adminLocked==="false"&&bdHasSavedSession()){
   loadOrders();
   loadRestaurantControls();
+ }else{
+  checkCounterAlerts();
  }
 },5000);
 
