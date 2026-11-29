@@ -202,7 +202,7 @@ function bdAcknowledgeNewOrders(){
  if(!orders.length)return;
  lastSpokenOrderId=orders[orders.length-1].id;
  if(window.bdKitchenVoiceNavigation)window.bdKitchenVoiceNavigation.focusOrder(lastSpokenOrderId);
- speakKitchenText(orders.map(order=>orderSpeechText(order)).join(". Next order. "));
+ speakKitchenText(orders.map(order=>orderSpeechText(order)).join(". Next order. "),orders.map(order=>order.id));
 
 }
 function showNewOrderBanner(count){bdUpdateOrderAlert()}
@@ -1570,6 +1570,7 @@ async function loadOrders(){
 
 
 let lastSpokenOrderId=null;
+let spokenTicketIds=[];
 function canSpeakKitchenOrders(){return !!(window.BakersDawgsAndroid&&typeof window.BakersDawgsAndroid.speak==="function")||("speechSynthesis" in window);}
 function updateSpeechReadbackUI(){
  const supported=canSpeakKitchenOrders();
@@ -1599,9 +1600,10 @@ function speakKitchenOrder(id,itemIndex=null){
  if(!o){alert("Order is no longer on the board.");return;}
  if(window.bdKitchenVoiceNavigation)window.bdKitchenVoiceNavigation.focusOrder(id);
  lastSpokenOrderId=o.id;
- speakKitchenText(orderSpeechText(o,itemIndex));
+ speakKitchenText(orderSpeechText(o,itemIndex),[o.id]);
 }
-function speakKitchenText(text){
+function speakKitchenText(text,ticketIds=[]){
+ spokenTicketIds=ticketIds;
  if(window.BakersDawgsAndroid&&typeof window.BakersDawgsAndroid.speak==="function"){
   window.BakersDawgsAndroid.speak(text);return;
  }
@@ -1612,7 +1614,12 @@ function speakKitchenText(text){
  const u=new SpeechSynthesisUtterance(text);
  const voice=bestKitchenVoice();if(voice){u.voice=voice;u.lang=voice.lang||"en-US";}
  u.rate=.88;u.pitch=1;u.volume=1;
- const finish=()=>{window.bdKitchenSpeaking=false;if(kitchenListening)scheduleKitchenRestart();};
+ const finish=()=>{
+  if(spokenTicketIds!==ticketIds)return;
+  spokenTicketIds=[];
+  window.bdKitchenSpeaking=false;
+  if(kitchenListening)scheduleKitchenRestart();
+ };
  u.onend=finish;u.onerror=finish;
  speechSynthesis.speak(u);
 }
@@ -1621,7 +1628,16 @@ function repeatLastOrder(){
  if(!lastSpokenOrderId){alert("Tap Read Order on an order first.");return;}
  speakKitchenOrder(lastSpokenOrderId);
 }
-function stopOrderSpeech(){ window.bdKitchenSpeaking=false;if(kitchenListening)scheduleKitchenRestart(); if(window.BakersDawgsAndroid&&typeof window.BakersDawgsAndroid.stopSpeaking==="function") window.BakersDawgsAndroid.stopSpeaking(); if("speechSynthesis" in window) speechSynthesis.cancel(); }
+function stopOrderSpeech(){
+ spokenTicketIds=[];
+ window.bdKitchenSpeaking=false;
+ if(kitchenListening)scheduleKitchenRestart();
+ if(window.BakersDawgsAndroid&&typeof window.BakersDawgsAndroid.stopSpeaking==="function")window.BakersDawgsAndroid.stopSpeaking();
+ if("speechSynthesis" in window)speechSynthesis.cancel();
+}
+function stopCompletedTicketSpeech(id){
+ if(spokenTicketIds.some(ticketId=>String(ticketId)===String(id)))stopOrderSpeech();
+}
 let kitchenRecognition=null,kitchenListening=false,kitchenPauseTimer=null,kitchenStarting=false,kitchenRecognizing=false;
 let kitchenRestartTimer=null,kitchenRetryDelay=400;
 function voiceStatus(msg){const el=document.querySelector("#voiceAssistantStatus");if(el)el.textContent=msg;}
@@ -1731,8 +1747,10 @@ async function changeStatus(id,status){
   alert("Select how the customer paid before completing this order.");
   return;
  }
+ if(status==="Completed")stopCompletedTicketSpeech(id);
  try{
   await bdUpdateOrder(id,{status});
+  if(status==="Completed")stopCompletedTicketSpeech(id);
   if(status==="Accepted"){
    bdUnacknowledgedOrderIds.delete(id);bdUpdateOrderAlert();
   }

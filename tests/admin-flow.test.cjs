@@ -251,3 +251,34 @@ test('counter alerts chime once and keep order details behind the PIN',async t=>
  await w.checkCounterAlerts();
  assert.equal(h.requests.length,requestCount);
 });
+
+test('completing a paid ticket immediately stops its readout in the browser and app',async t=>{
+ for(const native of [false,true]){
+  const h=harness();cleanup(t,h);const {w,orders}=h;
+  let stops=0;
+  if(native)w.BakersDawgsAndroid={speak(){},stopSpeaking(){stops++}};
+  else{
+   w.speechSynthesis={getVoices:()=>[],speak(){},cancel(){stops++}};
+   w.SpeechSynthesisUtterance=class{};
+  }
+  w.addWindowSaleItem('dog');await w.submitWindowSale(false);
+  const id=orders[0].id;
+  for(const status of ['Accepted','Cooking','Ready'])await w.changeStatus(id,status);
+  const before=stops;
+  await w.changeStatus(id,'Completed');
+  assert.equal(stops,before);
+  await w.setOrderPayment(id,'Cash');
+  w.speakKitchenText('Different ticket',['different']);
+  const otherTicketStops=stops;
+  await w.changeStatus(id,'Completed');
+  assert.equal(stops,otherTicketStops);
+
+  await w.changeStatus(id,'Ready');
+  w.speakKitchenOrder(id);
+  const activeTicketStops=stops;
+  const completion=w.changeStatus(id,'Completed');
+  assert.equal(stops,activeTicketStops+1);
+  await completion;
+  assert.equal(orders[0].status,'Completed');
+ }
+});

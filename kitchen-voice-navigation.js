@@ -28,6 +28,7 @@
     return true;
   }
   function speak(text) {
+    if(typeof window.speakKitchenText==="function"){window.speakKitchenText(text);return;}
     if(window.BakersDawgsAndroid && typeof window.BakersDawgsAndroid.speak==="function") {
       window.BakersDawgsAndroid.speak(text);return;
     }
@@ -49,7 +50,7 @@
     if(next<0){speak("That's the first order.");return;}
     if(next>=list.length){speak("That's the last order.");return;}
     focusOrder(list[next].id);
-    if(typeof window.speakKitchenText==="function" && typeof window.orderSpeechText==="function")window.speakKitchenText("Order "+(next+1)+" of "+list.length+". "+window.orderSpeechText(list[next]));
+    if(typeof window.speakKitchenText==="function" && typeof window.orderSpeechText==="function")window.speakKitchenText("Order "+(next+1)+" of "+list.length+". "+window.orderSpeechText(list[next]),[list[next].id]);
     else repeat();
   }
   const previous=window.handleKitchenCommand;
