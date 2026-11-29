@@ -1769,6 +1769,9 @@ if(recoveryToken){
 }else if(bdHasSavedSession()){
  document.body.dataset.adminLocked="true";
  showPinGate();
+}else{
+ const loginBox=document.querySelector("#login");
+ if(loginBox)loginBox.style.display="grid";
 }
 
 setInterval(()=>{
