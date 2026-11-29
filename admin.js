@@ -1590,7 +1590,7 @@ function cancelNaturalKitchenSpeech(){
 }
 
 function playNaturalKitchenSpeech(text,finish,fallback){
- if(kitchenAudioContext?.state!=="running")return false;
+ if(!kitchenAudioContext||!window.Worker)return false;
  try{
   kitchenVoiceWorker ??= new Worker("kitchen-voice-worker.js?v=1",{type:"module"});
   const fail=()=>{
@@ -1599,7 +1599,7 @@ function playNaturalKitchenSpeech(text,finish,fallback){
   };
   kitchenVoiceWorker.onerror=fail;
   kitchenVoiceWorker.onmessage=({data})=>{
-   if(data.failed){fail();return;}
+   if(data.failed||kitchenAudioContext.state!=="running"){fail();return;}
    clearTimeout(kitchenVoiceTimeout);
    kitchenVoiceWorker.onmessage=null;
    try{
@@ -1684,7 +1684,7 @@ function speakKitchenText(text,ticketIds=[]){
   speechSynthesis.speak(u);
  };
  if("speechSynthesis" in window)speechSynthesis.cancel();
- if(kitchenAudioContext?.state==="running"&&bridge){
+ if(kitchenAudioContext&&window.Worker&&bridge){
   bridge.stopListening?.();
   bridge.stopSpeaking?.();
   kitchenStarting=false;
