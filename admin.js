@@ -34,25 +34,8 @@ function upgradeCustomizationUI(){
  document.getElementById("brandBackgroundUpload")?.addEventListener("change",e=>uploadBrandImage(e.target,"brandBackground"));
   renderInventoryPanel();
  }
- // Keep the full System Audit inside the Owner tab, while preserving its
- // existing VIEW DETAILS / HIDE DETAILS collapse control.
  const ownerBody=document.querySelector(".ownerToolsPanel .ownerToolsBody");
  if(ownerBody&&!document.getElementById("ownerSecurityTools")){const security=document.createElement("details");security.id="ownerSecurityTools";security.className="ownerTools securityTools";security.innerHTML="<summary><span><b>Security</b><small>Change the signed-in staff password or this device’s manager PIN.</small></span><em>OPEN</em></summary><div class='ownerToolsBody'><div class='sectionTitle'><div><span class='eyebrow'>ACCOUNT SECURITY</span><b>Password & manager PIN</b><small>Manager approval is required before either credential can be changed.</small></div></div><div class='brandingFields'><label>New staff password<input id='ownerNewPassword' type='password' autocomplete='new-password' placeholder='12+ characters'></label><label>Confirm staff password<input id='ownerConfirmPassword' type='password' autocomplete='new-password' placeholder='Repeat password'></label></div><div class='buttonRow'><button type='button' onclick='changeStaffPassword()'>CHANGE STAFF PASSWORD</button></div><div class='brandingFields'><label>New manager PIN<input id='ownerNewPin' type='password' inputmode='numeric' maxlength='8' autocomplete='new-password' placeholder='4–8 digits'></label><label>Confirm manager PIN<input id='ownerConfirmPin' type='password' inputmode='numeric' maxlength='8' autocomplete='new-password' placeholder='Repeat PIN'></label></div><div class='buttonRow'><button type='button' class='secondaryButton' onclick='changeManagerPin()'>CHANGE MANAGER PIN</button></div><small id='ownerSecurityStatus' role='status' aria-live='polite'>Password requirements: at least 12 characters, including 1 uppercase letter, 1 lowercase letter, 1 number, and 1 symbol. Manager PIN: 4–8 digits. Use a unique password and a PIN employees cannot easily guess.</small></div>";ownerBody.appendChild(security);}
- const auditButton=document.getElementById("systemCheckButton");
- const auditPanel=document.getElementById("systemAuditPanel");
- if(ownerBody&&auditButton&&auditPanel&&!document.getElementById("systemAuditTools")){
-  const details=document.createElement("details");
-  details.id="systemAuditTools";
-  details.className="ownerTools systemAuditTools";
-  details.open=false;
-  details.innerHTML="<summary><span><b>System Audit</b><small>Run a complete check of the restaurant system and security basics.</small></span><em>OPEN</em></summary><div class='ownerToolsBody systemAuditBody'></div>";
-  ownerBody.appendChild(details);
-  const body=details.querySelector(".systemAuditBody");
-  body.appendChild(auditButton);
-  body.appendChild(auditPanel);
-  auditButton.classList.add("ownerAuditButton");
-  auditPanel.hidden=true;
- }
  const manager=document.querySelector("#menuAvailabilityControls")?.closest(".menuControls");
  if(manager&&!manager.dataset.upgraded){
   manager.dataset.upgraded="1";
@@ -887,18 +870,23 @@ function setupAdminViews(){
  kitchen.className="kitchenDisplay";
  kitchen.dataset.adminView="kitchen";
  app.append(kitchen);
+ const audit=document.createElement("section");
+ audit.id="systemAuditView";
+ audit.dataset.adminView="audit";
+ audit.append(document.getElementById("systemCheckButton"),document.getElementById("systemAuditPanel"));
+ app.append(audit);
  const orders=[app.querySelector(".restaurantControls"),app.querySelector(".toolbar"),app.querySelector(".voiceAssistant"),app.querySelector("#dailyCloseout"),app.querySelector(".metrics"),app.querySelector("nav"),app.querySelector("#orders")];
  orders.forEach(el=>{if(el)el.dataset.adminView="orders";});
  if(menu)menu.dataset.adminView="menu";
  if(owner)owner.dataset.adminView="owner";
  const tabs=document.createElement("nav");
  tabs.className="adminViewTabs";
- tabs.innerHTML=`<button type="button" data-view="orders" onclick="setAdminView('orders')">ORDERS</button><button type="button" data-view="kitchen" onclick="setAdminView('kitchen')">KITCHEN</button><button type="button" data-view="window" onclick="setAdminView('window')">WINDOW SALE</button><button type="button" data-view="menu" onclick="setAdminView('menu')">MENU</button><button type="button" data-view="owner" onclick="setAdminView('owner')">OWNER</button>`;
+ tabs.innerHTML=`<button type="button" data-view="orders" onclick="setAdminView('orders')">ORDERS</button><button type="button" data-view="kitchen" onclick="setAdminView('kitchen')">KITCHEN</button><button type="button" data-view="window" onclick="setAdminView('window')">WINDOW SALE</button><button type="button" data-view="menu" onclick="setAdminView('menu')">MENU</button><button type="button" data-view="owner" onclick="setAdminView('owner')">OWNER</button><button type="button" data-view="audit" onclick="setAdminView('audit')">SYSTEM AUDIT</button>`;
  app.prepend(tabs);
  setAdminView(activeAdminView);
 }
 function setAdminView(view,preserveDraft=true){
- activeAdminView=["orders","kitchen","window","menu","owner"].includes(view)?view:"orders";
+ activeAdminView=["orders","kitchen","window","menu","owner","audit"].includes(view)?view:"orders";
  document.body.dataset.adminView=activeAdminView;
  localStorage.setItem("bdAdminView",activeAdminView);
  document.querySelectorAll(".adminViewTabs button").forEach(button=>button.classList.toggle("active",button.dataset.view===activeAdminView));
