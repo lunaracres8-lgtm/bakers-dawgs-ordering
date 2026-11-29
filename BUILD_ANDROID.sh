@@ -84,5 +84,5 @@ mkdir -p dist/customer dist/admin
 cp customer-apk/app/build/outputs/apk/debug/app-debug.apk dist/customer/Bakers_Dawgs_Customer.apk
 cp admin-apk/app/build/outputs/apk/debug/app-debug.apk dist/admin/Bakers_Dawgs_Admin.apk
 cp index.html app.js style.css config.js db.js manifest.json dist/customer/
-cp admin.html admin.js kitchen-voice-navigation.js daily-closeout.js admin.css config.js db.js dist/admin/
+cp admin.html admin.js kitchen-voice-worker.js kitchen-voice-navigation.js daily-closeout.js admin.css config.js db.js dist/admin/
 
