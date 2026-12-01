@@ -396,7 +396,7 @@ function openCart(){
   <small style="display:block;margin-top:7px">Required before the order can be sent.</small>
  </div>
  <input id="websiteField" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;opacity:0">
- <button id="placeOrderBtn" class="checkout" onclick="placeOrder()">PLACE PICKUP ORDER</button>
+ <button id="placeOrderBtn" class="checkout" onclick="placeOrder()">${window.BD_CONFIG?.SQUARE_CHECKOUT_ENABLED===true?"PAY BY CARD":"PLACE PICKUP ORDER"}</button>
  <p class="notice">Payment at pickup.</p>`;
 
  openModal();
@@ -442,6 +442,54 @@ function printLastCustomerReceipt(){
 
 function backdrop(e){
  if(e.target.id==="modal")closeModal();
+}
+
+async function squareCheckoutRequest(payload){
+ const {SUPABASE_URL,SUPABASE_ANON_KEY}=window.BD_CONFIG;
+ const response=await fetch(SUPABASE_URL+"/functions/v1/square-checkout",{
+  method:"POST",
+  headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},
+  body:JSON.stringify(payload)
+ });
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.error||"Square checkout is unavailable.");
+ return result;
+}
+
+async function confirmSquareReturn(){
+ const id=new URL(location.href).searchParams.get("square_order");
+ if(!id)return;
+ modal.classList.remove("hidden");
+ const message=document.createElement("p");
+ const retry=document.createElement("button");
+ retry.type="button";
+ retry.className="checkout";
+ retry.textContent="CHECK PAYMENT AGAIN";
+ retry.onclick=confirmSquareReturn;
+ modalBody.replaceChildren(message);
+ message.textContent="Checking your Square payment…";
+ try{
+  const result=await squareCheckoutRequest({action:"confirm",id});
+  if(!result.paid){
+   message.textContent="Square has not confirmed payment yet. Check again before starting another checkout.";
+   modalBody.append(retry);
+   return;
+  }
+  const pending=JSON.parse(localStorage.getItem("bdPendingSquareCheckout")||"null");
+  if(pending?.id===id){
+   localStorage.removeItem("bdPendingSquareCheckout");
+   cart=[];
+   save();
+   update();
+  }
+  const url=new URL(location.href);
+  url.searchParams.delete("square_order");
+  history.replaceState(null,"",url);
+  message.textContent="Paid through Square. Your pickup order number is "+id.replace(/\D/g,"").slice(-4).padStart(4,"0")+".";
+ }catch{
+  message.textContent="Payment verification is temporarily unavailable. Check again before starting another checkout.";
+  modalBody.append(retry);
+ }
 }
 
 async function placeOrder(){
@@ -513,6 +561,16 @@ async function placeOrder(){
  };
 
  try{
+ if(window.BD_CONFIG?.SQUARE_CHECKOUT_ENABLED===true){
+  const pending=JSON.parse(localStorage.getItem("bdPendingSquareCheckout")||"null");
+  const signature=JSON.stringify({...order,id:null});
+  const checkoutId=pending?.signature===signature ? pending.id : orderId;
+  localStorage.setItem("bdPendingSquareCheckout",JSON.stringify({id:checkoutId,signature}));
+  const checkoutOrder={...order,items:order.items.map((line,index)=>({...line,addChili:Boolean(cart[index].extra)}))};
+  const result=await squareCheckoutRequest({action:"start",id:checkoutId,order:checkoutOrder,expectedTotalCents:Math.round(total*100)});
+  location.assign(result.checkoutUrl);
+  return;
+ }
  let saved=await bdCreateOrder(order);
  const customerTicket=String(saved?.id||orderId).replace(/\D/g,"").slice(-4).padStart(4,"0");
   localStorage.setItem("bdLastCustomerReceipt",JSON.stringify({phone:phoneEl.value.trim(),ticket:customerTicket,pickup:timeEl.value,total,items:order.items,repeatItems:cart.map(x=>({name:menu[x.i][1],category:menu[x.i][0],tops:x.tops||[],notes:x.notes||"",extra:x.extra||0}))}));
@@ -526,7 +584,7 @@ async function placeOrder(){
   <p><b>Pickup:</b> ${timeEl.value}<br><b>Subtotal:</b> ${money(subtotal)}<br><b>NC sales tax (6.75%):</b> ${money(tax)}<br><b>Total:</b> ${money(total)}</p>
   <button class="checkout" onclick="showOrderProgress()">TRACK MY ORDER</button><button class="checkout" onclick="printLastCustomerReceipt()">PRINT RECEIPT</button><button class="checkout" onclick="closeModal()">DONE</button>`;
  }catch(e){
-  if(submitBtn){ submitBtn.disabled=false; submitBtn.textContent="PLACE PICKUP ORDER"; }
+  if(submitBtn){ submitBtn.disabled=false; submitBtn.textContent=window.BD_CONFIG?.SQUARE_CHECKOUT_ENABLED===true?"PAY BY CARD":"PLACE PICKUP ORDER"; }
   console.error("Baker's Dawgs customer order insert failed:", e);
   let detail=String(e?.message||"Unknown database error");
   try{
@@ -539,7 +597,7 @@ async function placeOrder(){
  }
  }finally{
   window.bdCustomerOrderSubmitting=false;
-  if(submitBtn){submitBtn.disabled=false;submitBtn.textContent="PLACE PICKUP ORDER";}
+  if(submitBtn){submitBtn.disabled=false;submitBtn.textContent=window.BD_CONFIG?.SQUARE_CHECKOUT_ENABLED===true?"PAY BY CARD":"PLACE PICKUP ORDER";}
  }
 }
 
@@ -556,3 +614,5 @@ window.addEventListener("online",refreshOrderingStatus);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshOrderingStatus();});
 setInterval(refreshMenuAvailability,30000);
 setInterval(loadEditableMenu,30000);
+
+if(window.BD_CONFIG?.SQUARE_CHECKOUT_ENABLED===true)confirmSquareReturn();
